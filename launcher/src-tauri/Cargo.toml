@@ -1,6 +1,6 @@
 [package]
 name = "claw-launcher"
-version = "0.1.6"
+version = "0.1.7"
 description = "Controller-first game launcher for MSI Claw"
 authors = []
 edition = "2024"
