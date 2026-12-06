@@ -1,0 +1,46 @@
+"AppState"
+{
+	"appid"		"999001"
+	"universe"		"1"
+	"LauncherPath"		"C:\\Program Files (x86)\\Steam\\steam.exe"
+	"name"		"Updating Game"
+	"StateFlags"		"1026"
+	"installdir"		"Updating Game"
+	"LastUpdated"		"1789942862"
+	"LastPlayed"		"1789947057"
+	"SizeOnDisk"		"691846347"
+	"StagingSize"		"0"
+	"buildid"		"16826371"
+	"LastOwner"		"0"
+	"DownloadType"		"1"
+	"UpdateResult"		"0"
+	"BytesToDownload"		"510452384"
+	"BytesDownloaded"		"510452384"
+	"BytesToStage"		"749358116"
+	"BytesStaged"		"749358116"
+	"TargetBuildID"		"16826371"
+	"AutoUpdateBehavior"		"0"
+	"AllowOtherDownloadsWhileRunning"		"0"
+	"ScheduledAutoUpdate"		"0"
+	"InstalledDepots"
+	{
+		"413151"
+		{
+			"manifest"		"4278718763097142923"
+			"size"		"691846347"
+		}
+	}
+	"SharedDepots"
+	{
+		"229002"		"228980"
+		"229012"		"228980"
+	}
+	"UserConfig"
+	{
+		"language"		"english"
+	}
+	"MountedConfig"
+	{
+		"language"		"english"
+	}
+}

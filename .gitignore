@@ -1,0 +1,3 @@
+node_modules/
+launcher/out/
+launcher/src-tauri/target/
