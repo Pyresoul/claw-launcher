@@ -4,6 +4,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const LABEL: &str = "quick";
+/// WebView2 refuses a second window whose arguments differ: same text as additionalBrowserArgs in tauri.conf.json.
+/// Tauri's defaults plus sound without a click (the pad is no user gesture).
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 /// Panel width in logical pixels; height is the full screen.
 const WIDTH: f64 = 360.0;
 
@@ -11,6 +14,9 @@ const WIDTH: f64 = 360.0;
 static OPENED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Window that was in front before the panel opened (the game), gets the focus back on close.
 static PREVIOUS: Mutex<isize> = Mutex::new(0);
+
+/// Game window the Claw button left for the library.
+static GAME: Mutex<isize> = Mutex::new(0);
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ClawAction {
@@ -39,7 +45,7 @@ pub fn on_link(app: &AppHandle) {
     if !protocol_acts(crate::button::since_last_press()) {
         return;
     }
-    if crate::running_game(app).is_none() {
+    if crate::running_game(app).is_none() || crate::quickkey::enabled() {
         crate::button::bring_to_front(app, "main");
     } else if OPENED_AT.lock().unwrap().is_none() {
         open(app);
@@ -50,9 +56,65 @@ pub fn on_link(app: &AppHandle) {
 pub fn on_trigger(app: &AppHandle) {
     let open_for = OPENED_AT.lock().unwrap().map(|t| t.elapsed());
     match claw_action(crate::running_game(app).is_some(), open_for) {
-        ClawAction::ShowLibrary => crate::button::bring_to_front(app, "main"),
+        ClawAction::ShowLibrary => {
+            close(app, false); // opened without a game by the Quick Settings key
+            crate::button::bring_to_front(app, "main")
+        }
         ClawAction::ShowQuick => open(app),
         ClawAction::HideQuick => close(app, true),
+    }
+}
+
+/// Claw button. With the quick menu on the right key, the Claw button switches between game and library instead.
+pub fn on_claw(app: &AppHandle) {
+    if !(crate::quickkey::enabled() && crate::running_game(app).is_some()) {
+        return on_trigger(app);
+    }
+    if crate::input::foreground_label(app) == Some("main") {
+        to_game(app);
+    } else {
+        to_library(app);
+    }
+}
+
+/// From the library back to the running game. Without a remembered window, hiding the library lets Windows bring it up.
+pub fn to_game(app: &AppHandle) {
+    crate::freeze::thaw();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    if crate::overlay::enabled(&crate::overlay::path()) {
+        crate::overlay::show(app);
+    }
+    let game = std::mem::take(&mut *GAME.lock().unwrap());
+    if game != 0 {
+        crate::button::force_foreground(game);
+    }
+}
+
+/// From the game or the quick menu to the library; the game freezes if it is allowed to.
+pub fn to_library(app: &AppHandle) {
+    // With the panel open, the game is the window behind it (0 = opened over the library).
+    let behind = *PREVIOUS.lock().unwrap();
+    let game = if OPENED_AT.lock().unwrap().is_some() { behind } else { foreground_window() };
+    if game != 0 && crate::running_game(app).is_some() {
+        *GAME.lock().unwrap() = game;
+    }
+    close(app, false);
+    crate::overlay::hide(app);
+    crate::button::bring_to_front(app, "main");
+    if let Some(game) = crate::running_game(app).and_then(|id| crate::find_game(app, &id)) {
+        crate::freeze::while_in_library(app.clone(), game);
+    }
+}
+
+/// Quick Settings key: opens and closes the panel, also without a game (brightness, volume, radios).
+pub fn toggle(app: &AppHandle) {
+    let opened = *OPENED_AT.lock().unwrap();
+    match opened {
+        None => open(app),
+        Some(t) if t.elapsed() >= Duration::from_millis(400) => close(app, true),
+        _ => {}
     }
 }
 
@@ -97,9 +159,11 @@ pub fn close(app: &AppHandle, refocus: bool) {
     }
     if previous != 0 {
         crate::button::force_foreground(previous);
-    } else if let Some(main) = app.get_webview_window("main") {
-        // Opened over the library: hiding it lets Windows bring the game back.
-        let _ = main.hide();
+    } else if crate::running_game(app).is_none() || crate::quickkey::enabled() {
+        // Opened over the library: there the Claw button leads back to the game.
+        crate::button::bring_to_front(app, "main");
+    } else {
+        to_game(app);
     }
 }
 
@@ -118,6 +182,7 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
     }
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("Claw Schnellmenü")
+        .additional_browser_args(BROWSER_ARGS)
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -146,6 +211,12 @@ fn place(w: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_windows_use_the_same_browser_args() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["windows"][0]["additionalBrowserArgs"], BROWSER_ARGS);
+    }
 
     fn s(ms: u64) -> Option<Duration> {
         Some(Duration::from_millis(ms))

@@ -88,6 +88,8 @@ pub fn serve() {
     }
     let run = |tool: &str, args: &[&str]| crate::tasks::system_tool(tool).args(args).output().is_ok_and(|o| o.status.success());
     let ended = run("schtasks.exe", &["/End", "/TN", "MSI_Center_M_Server"]);
+    // It owns the pipe, outlives the server and can hang after standby (Claw, 2026-12-07); the server starts a new one.
+    run("taskkill.exe", &["/F", "/IM", "Command Center.exe"]);
     std::thread::sleep(Duration::from_secs(3));
     let started = run("schtasks.exe", &["/Run", "/TN", "MSI_Center_M_Server"]);
     std::thread::sleep(Duration::from_secs(8));

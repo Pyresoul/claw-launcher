@@ -9,7 +9,7 @@ afterEach(() => (i18n.lang = "de"));
 describe("english", () => {
   it("translates labels and formats", () => {
     i18n.lang = "en";
-    expect(tabLabel("settings")).toBe("Settings");
+    expect(tabLabel("captures")).toBe("Captures");
     expect(formatPlaytime(725)).toBe("12 h");
     expect(formatLastPlayed(0, 3 * 86400)).toBe("3 days ago");
     expect(formatSize(1_073_741_824)).toBe("1.0 GB");

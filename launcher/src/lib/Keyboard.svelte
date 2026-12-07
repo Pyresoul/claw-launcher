@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { PadEvent } from "./api";
+  import Icon from "./Icon.svelte";
   import { tr } from "./i18n.svelte";
   import { moveFocus } from "./nav";
 
-  let { query, onchange, onclose }: { query: string; onchange: (q: string) => void; onclose: () => void } = $props();
+  let { query, placeholder = tr("Spiel suchen", "Search games"), onchange, onclose }: { query: string; placeholder?: string; onchange: (q: string) => void; onclose: () => void } = $props();
 
   const COLS = 10;
   const KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "Leer", "⌫", "Fertig"];
@@ -30,29 +31,29 @@
   }
 </script>
 
-<div class="kbd" role="dialog" aria-label={tr("Spiel suchen", "Search games")}>
-  <div class="field">{query || tr("Spiel suchen", "Search games")}<span class="caret"></span></div>
+<div class="kbd" role="dialog" aria-label={placeholder}>
+  <div class="field" class:empty={!query}>{#if query}{query}<span class="caret"></span>{:else}<span class="caret"></span>{placeholder}{/if}</div>
   <div class="keys">
     {#each KEYS as k, i}
-      <span class="key" class:wide={k.length > 1} class:on={i === focus}>{k === "Leer" ? tr("Leer", "Space") : k === "Fertig" ? tr("Fertig", "Done") : k}</span>
+      <span class="key" class:wide={k.length > 1} class:on={i === focus}>{#if k === "⌫"}<Icon name="erase" />{:else}{k === "Leer" ? tr("Leer", "Space") : k === "Fertig" ? tr("Fertig", "Done") : k}{/if}</span>
     {/each}
   </div>
-  <p class="hint"><b>A</b>{tr("Eingeben", "Enter")} <b>X</b>{tr("Löschen", "Delete")} <b>B</b>{tr("Fertig", "Done")}</p>
+  <div class="keys-hint hint"><span><b>A</b>{tr("Eingeben", "Enter")}</span><span><b>X</b>{tr("Löschen", "Delete")}</span><span><b>B</b>{tr("Fertig", "Done")}</span></div>
 </div>
 
 <style>
+  @keyframes pop { from { opacity: 0; transform: translateX(-50%) translateY(2rem); } }
   .kbd {
-    position: fixed; left: 50%; bottom: 2.5rem; transform: translateX(-50%); z-index: 3; width: 46rem;
-    background: rgba(20, 24, 36, 0.92); backdrop-filter: blur(1.5rem); border-radius: 1.5rem; padding: 1.5rem;
-    box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.55);
+    position: fixed; z-index: 3; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 1.5rem; padding: 1.5rem; box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.6);
+    left: 50%; bottom: 2.5rem; transform: translateX(-50%); animation: pop 260ms var(--ease); width: 46rem;
   }
-  .field { font-size: 1.5rem; padding: 0.75rem 1.25rem; border-radius: 999px; background: rgba(255, 255, 255, 0.08); margin-bottom: 1.25rem; }
-  .caret { display: inline-block; width: 0.125rem; height: 1.4rem; background: #eef1f7; margin-left: 0.125rem; vertical-align: middle; }
-  .keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.5rem; }
-  .key { display: grid; place-items: center; height: 3.25rem; border-radius: 0.75rem; background: rgba(255, 255, 255, 0.07); font-size: 1.25rem; font-weight: 600; }
+  .field { display: flex; align-items: center; gap: 0.1875rem; white-space: pre; font-size: 1.5rem; line-height: 2rem; padding: 0.25rem 0.5rem 1.25rem; }
+  .field.empty { color: var(--ink-2); }
+  .caret { width: 0.125rem; height: 1.625rem; background: var(--focus); }
+  .keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.375rem; }
+  .key { display: grid; place-items: center; height: 3.25rem; border-radius: 0.75rem; background: var(--fill); font-size: 1.25rem; font-weight: 600; }
   /* One cell per key so the visual grid matches moveFocus' index grid. */
-  .key.wide { font-size: 0.9375rem; }
-  .key.on { background: #eef1f7; color: #10131c; }
-  .hint { margin: 1rem 0 0; font-size: 1rem; color: rgba(238, 241, 247, 0.65); display: flex; gap: 1.25rem; align-items: center; }
-  .hint b { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: rgba(255, 255, 255, 0.14); color: #eef1f7; font-size: 0.875rem; margin-right: -0.75rem; }
+  .key.wide { font-size: 1rem; }
+  .key.on { background: var(--focus); color: var(--on-focus); }
+  .hint { margin: 1.25rem 0.5rem 0; font-size: 1.0625rem; }
 </style>

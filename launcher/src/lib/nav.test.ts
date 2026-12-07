@@ -15,7 +15,7 @@ const g = (id: string, title: string, source: Game["source"] = "steam", platform
 describe("nav", () => {
   it("tabsFor_one_tab_per_console_in_console_order", () => {
     const list = [g("1", "A", "emulator", "PlayStation 2"), g("2", "B", "steam"), g("3", "C", "emulator", "Nintendo Switch"), g("4", "D", "emulator", "PlayStation 2")];
-    expect(tabsFor(list)).toEqual(["all", "steam", "platform:Nintendo Switch", "platform:PlayStation 2", "captures", "emulators", "settings"]);
+    expect(tabsFor(list)).toEqual(["all", "steam", "platform:Nintendo Switch", "platform:PlayStation 2", "captures", "emulators"]);
   });
 
   it("console_tabs_filter_and_label", () => {
@@ -28,14 +28,14 @@ describe("nav", () => {
   });
 
   it("tabsFor_only_present_sources", () => {
-    expect(tabsFor([g("1", "A", "ubisoft"), g("2", "B", "steam")])).toEqual(["all", "steam", "ubisoft", "captures", "emulators", "settings"]);
-    expect(tabsFor([])).toEqual(["all", "captures", "emulators", "settings"]);
+    expect(tabsFor([g("1", "A", "ubisoft"), g("2", "B", "steam")])).toEqual(["all", "steam", "ubisoft", "captures", "emulators"]);
+    expect(tabsFor([])).toEqual(["all", "captures", "emulators"]);
   });
 
   it("mark_tabs_appear_only_when_they_have_games", () => {
     const list = [g("1", "A"), g("2", "B")];
-    expect(tabsFor(list, { favorites: ["2"], hidden: ["1"], last_played: { "2": 5 } })).toEqual(["all", "recent", "favorites", "steam", "hidden", "captures", "emulators", "settings"]);
-    expect(tabsFor(list, { favorites: ["9"], hidden: [], last_played: {} })).toEqual(["all", "steam", "captures", "emulators", "settings"]);
+    expect(tabsFor(list, { favorites: ["2"], hidden: ["1"], last_played: { "2": 5 } })).toEqual(["all", "recent", "favorites", "steam", "hidden", "captures", "emulators"]);
+    expect(tabsFor(list, { favorites: ["9"], hidden: [], last_played: {} })).toEqual(["all", "steam", "captures", "emulators"]);
     expect([tabLabel("recent"), tabLabel("favorites"), tabLabel("hidden")]).toEqual(["Zuletzt", "Favoriten", "Ausgeblendet"]);
   });
 

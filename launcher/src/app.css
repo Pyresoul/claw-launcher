@@ -1,0 +1,63 @@
+/* Shared look of all windows. Artwork brings the colour; the interface stays neutral and white marks the focus. */
+:root {
+  --bg: #0b0d12;
+  --ink: #f3f5f9;
+  --ink-2: rgba(243, 245, 249, 0.74);
+  --ink-3: rgba(243, 245, 249, 0.6);
+  --line: rgba(255, 255, 255, 0.1);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-2: rgba(255, 255, 255, 0.17);
+  --panel: #171a21;
+  --focus: #f3f5f9;
+  --on-focus: #0f1218;
+  --on-focus-2: rgba(15, 18, 24, 0.68);
+  --warn: #ffb4a8;
+  --gold: #ffd98a;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-theme="black"] { --bg: #000; --panel: #111214; }
+html[data-theme="ocean"] { --bg: #061521; --panel: #0f2434; --focus: #bfe4ff; --on-focus: #04131f; }
+html[data-theme="forest"] { --bg: #08150f; --panel: #12251b; --focus: #c8f2d4; --on-focus: #06140d; }
+html[data-theme="berry"] { --bg: #170a1c; --panel: #28142f; --focus: #f3d0ff; --on-focus: #160619; }
+html[data-theme="ember"] { --bg: #190c08; --panel: #2c1711; --focus: #ffd9c2; --on-focus: #1c0b05; }
+html { font-size: calc(100vw / 80); }
+body {
+  margin: 0; overflow: hidden; background: var(--bg); color: var(--ink);
+  /* The Text cut is drawn for small sizes; headings use the tighter Display cut. */
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+
+h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+
+/* Full page above the library: settings and achievements. */
+.sheet { position: fixed; inset: 0; z-index: 3; box-sizing: border-box; padding: 2.5rem 3.5rem 0; background: var(--bg); display: flex; flex-direction: column; }
+
+.sheet { animation: sheet 320ms var(--ease); }
+@keyframes sheet { from { opacity: 0; transform: translateY(2rem); } }
+
+/* Controller button hints: sized in em so the quick menu can use them too. */
+.keys-hint { display: flex; align-items: center; gap: 1.5em; margin: 0; color: var(--ink-2); }
+.keys-hint span { display: inline-flex; align-items: center; gap: 0.5em; white-space: nowrap; }
+.keys-hint b, .key-cap {
+  display: inline-grid; place-items: center; min-width: 1.625em; height: 1.625em; box-sizing: border-box; border-radius: 999px;
+  background: var(--fill-2); color: var(--ink); font-size: 0.875em; font-weight: 700; line-height: 1;
+}
+
+/* Title block and tile grid of the library, captures and emulators. */
+.page-info { min-height: 6.5rem; padding-top: 1.75rem; box-sizing: border-box; }
+.page-info h1 { margin: 0; font-size: 2.75rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-info p { margin: 0.25rem 0 0; font-size: 1.125rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The padding leaves room for the enlarged focused tile; the negative margin keeps the tiles in line with the title. */
+.tiles {
+  list-style: none; margin: 0 -1.5rem; padding: 1.75rem 1.5rem 3rem; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;
+  scroll-padding: 1.75rem 0 3rem; display: grid; gap: 1.5rem; align-content: start;
+  mask-image: linear-gradient(180deg, transparent 0, #000 0.75rem, #000 calc(100% - 2rem), transparent 100%);
+}
+.tile-base { position: relative; border-radius: 0.75rem; box-sizing: border-box; transition: transform 180ms var(--ease); }
+.tile-base.focus { z-index: 1; transform: scale(1.06); box-shadow: 0 0 0 0.1875rem var(--bg), 0 0 0 0.4375rem var(--focus), 0 1.5rem 3rem rgba(0, 0, 0, 0.6); }
+.page-empty { margin: 3rem 0 0; max-width: 46rem; font-size: 1.375rem; line-height: 1.5; color: var(--ink-2); }
+/* Without a focused tile the title block is blank. */
+.page-info + .page-empty { margin-top: -3.5rem; }
+
+/* Animations switched off (motion.svelte.ts). */
+.still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }

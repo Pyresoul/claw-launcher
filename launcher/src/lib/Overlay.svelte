@@ -36,16 +36,15 @@
 <style>
   /* Sized by the window width like the quick menu: 230 logical px wide. */
   .box {
-    font-size: calc(100vw / 14.4); font-family: system-ui, sans-serif; color: #eef1f7;
-    margin: 0; padding: 0.55em 0.8em 0.6em; border-radius: 0.75em; box-sizing: border-box; width: 100vw;
-    background: rgba(10, 12, 20, 0.62); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    font-size: calc(100vw / 14.4); padding: 0.6em 0.85em 0.65em; border-radius: 0.75em; box-sizing: border-box; width: 100vw;
+    background: rgb(from var(--bg) r g b / 0.72); font-variant-numeric: tabular-nums;
   }
   .fps { display: flex; align-items: baseline; gap: 0.35em; }
-  .fps b { font-size: 2em; font-weight: 700; line-height: 1; color: #b9f5c8; }
-  .fps span { font-size: 0.75em; color: rgba(238, 241, 247, 0.7); }
-  .fps em { margin-left: auto; font-style: normal; font-size: 0.75em; color: rgba(238, 241, 247, 0.7); }
-  dl { margin: 0.35em 0 0; display: grid; gap: 0.1em; }
+  .fps b { font-size: 1.875em; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+  .fps span, .fps em { font-size: 0.8125em; font-style: normal; color: var(--ink-2); }
+  .fps em { margin-left: auto; }
+  dl { margin: 0.4em 0 0; display: grid; gap: 0.1em; }
   dl div { display: flex; justify-content: space-between; gap: 0.75em; font-size: 0.8125em; }
-  dt { color: rgba(238, 241, 247, 0.6); }
+  dt { color: var(--ink-2); }
   dd { margin: 0; font-weight: 600; }
 </style>

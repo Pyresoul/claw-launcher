@@ -54,12 +54,31 @@ fn store_key(file: &str) -> Option<&'static str> {
 
 /// Image URL for one of FILES from a store API answer; None if the store has no such asset (logos never).
 pub fn store_asset_url(json: &[u8], file: &str) -> Option<String> {
-    let key = store_key(file)?;
+    asset_url(json, store_key(file)?)
+}
+
+fn asset_url(json: &[u8], key: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(json).ok()?;
     let assets = &v["response"]["store_items"][0]["assets"];
     let name = assets[key].as_str()?;
     let path = assets["asset_url_format"].as_str()?.replace("${FILENAME}", name);
     Some(format!("https://shared.steamstatic.com/store_item_assets/{path}"))
+}
+
+/// Cover or hero in double resolution. The store API knows the current image; the unhashed CDN files can be years
+/// old (Cult of PiN still has its former name there). `store` fetches the API answer of the app.
+fn steam_large(own: &Path, appid: &str, kind: &str, store: &dyn Fn() -> Result<Option<Vec<u8>>, ()>, fetch: Fetch) -> Option<PathBuf> {
+    cached(&own.join(appid), &format!("{kind}_2x.jpg"), || {
+        let Some(json) = store()? else { return Ok(None) };
+        for key in [format!("library_{kind}_2x"), format!("library_{kind}")] {
+            if let Some(url) = asset_url(&json, &key) {
+                if let Some(bytes) = fetch(&url)? {
+                    return Ok(Some(bytes));
+                }
+            }
+        }
+        Ok(None)
+    })
 }
 
 /// Unhashed CDN path first, then the hashed path from the store API.
@@ -184,7 +203,11 @@ pub fn art_for(game: &Game) -> Art {
     let steam_cache = crate::library::steam::steam_root().map(|r| r.join("appcache").join("librarycache"));
     let steam_art = |appid: &str| {
         let get = |file| resolve(&own, steam_cache.as_deref(), appid, file, &http_get);
-        Art { cover: get(FILES[0]), hero: get(FILES[1]), logo: get(FILES[2]) }
+        // One API answer serves cover and hero.
+        let answer = std::cell::OnceCell::new();
+        let store = || answer.get_or_init(|| http_get(&store_api_url(appid))).clone();
+        let large = |kind| steam_large(&own, appid, kind, &store, &http_get);
+        Art { cover: large("capsule").or_else(|| get(FILES[0])), hero: large("hero").or_else(|| get(FILES[1])), logo: get(FILES[2]) }
     };
     let mut art = match game.source {
         Source::Steam => steam_art(game.id.trim_start_matches("steam:")),
@@ -204,6 +227,10 @@ pub fn art_for(game: &Game) -> Art {
             let extra = sgdb_art(&root, &game.id, &game.title, &art, &fetch);
             art.fill(extra);
         }
+    }
+    // Picked by the user (covers.rs): wins over every source.
+    if let Some(custom) = crate::covers::custom(&game.id) {
+        art.cover = Some(custom);
     }
     art
 }
@@ -318,6 +345,20 @@ pub fn http_get_auth(url: &str, key: Option<&str>) -> Result<Option<Vec<u8>>, ()
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn large_cover_comes_from_the_store_answer() {
+        let own = tmp("large");
+        let json = br#"{"response":{"store_items":[{"assets":{"asset_url_format":"steam/apps/7/${FILENAME}?t=1","library_capsule":"h/c.jpg","library_capsule_2x":"h/c_2x.jpg","library_hero":"h/h.jpg"}}]}}"#;
+        let fetch = |url: &str| Ok(Some(url.as_bytes().to_vec()));
+        let store = || Ok(Some(json.to_vec()));
+        let read = |p: Option<PathBuf>| std::fs::read_to_string(p.unwrap()).unwrap();
+        assert!(read(steam_large(&own, "7", "capsule", &store, &fetch)).ends_with("/steam/apps/7/h/c_2x.jpg?t=1"));
+        assert!(read(steam_large(&own, "7", "hero", &store, &fetch)).ends_with("/h/h.jpg?t=1"), "no 2x: plain one");
+        assert!(steam_large(&own, "7", "capsule", &|| panic!("cached"), &fetch).is_some());
+        assert_eq!(steam_large(&own, "8", "hero", &|| Err(()), &fetch), None);
+        assert!(!own.join("8").exists(), "offline leaves no marker");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("claw-art-{name}-{}", std::process::id()));

@@ -20,7 +20,7 @@ export type Game = {
 };
 export type Marks = { favorites: string[]; hidden: string[]; last_played: Record<string, number> };
 /** Settings tab. tasks: [task name, set up for this exe]. */
-export type SettingsState = { version: string; overlay: boolean; autostart: boolean; msi_ok: boolean; tasks: [string, boolean][]; sgdb_key: boolean; background_recording: boolean | null };
+export type SettingsState = { version: string; overlay: boolean; autostart: boolean; msi_ok: boolean; tasks: [string, boolean][]; sgdb_key: boolean; background_recording: boolean | null; quick_key: boolean };
 /** Emulator save backups; last = newest snapshot name (yyyy-mm-dd_hh-mm-ss). */
 export type SavesState = { target: string; last: string | null; sources: string[] };
 export const savesState = () => invoke<SavesState>("saves_state");
@@ -29,6 +29,50 @@ export const backupSaves = () => invoke<number>("backup_saves");
 export const batteryHealth = () => invoke<[number, number] | null>("battery_health");
 /** Battery charge limit in % (100 = none); set = null only reads. */
 export const batteryLimit = (set: number | null = null) => invoke<number>("battery_limit", { set });
+/** Settings other Claw owners use; 0 = leave as it is. */
+export type Preset = { watts: number; fps: number; hz: number };
+export const communityProfile = (id: string) => invoke<Preset | null>("community_profile", { id });
+export const applyCommunity = (id: string) => invoke<void>("apply_community", { id });
+export const getHz = (id: string) => invoke<number>("get_hz", { id });
+/** Median play time of all owners in minutes. */
+export const typicalMinutes = (id: string) => invoke<number | null>("typical_minutes", { id });
+export type Download = { id: string; title: string; percent: number; paused: boolean };
+export const steamDownloads = () => invoke<Download[]>("steam_downloads");
+/** Own collections: name -> game ids. */
+export type Collections = Record<string, string[]>;
+export const getCollections = () => invoke<Collections>("get_collections");
+export const setCollections = (all: Collections) => invoke<void>("set_collections", { all });
+export const setSgdbKey = (key: string) => invoke<void>("set_sgdb_key", { key });
+export const ownBackground = () => invoke<string | null>("own_background");
+/** Writes the bug report, opens it and returns its path. */
+export const makeReport = () => invoke<string>("make_report");
+/** Steam games that are not installed. */
+export const steamOwned = () => invoke<Game[]>("steam_owned");
+/** Opens Steam's install or uninstall dialog. */
+export const steamDialog = (id: string, uninstall: boolean) => invoke<void>("steam_dialog", { id, uninstall });
+export type Trailer = { hls: string | null; clip: string | null };
+export const getTrailer = (id: string) => invoke<Trailer | null>("get_trailer", { id });
+export const rumble = (strength: number, ms: number) => invoke<void>("rumble", { strength, ms });
+/** Stick light; null = the user's own lighting. */
+export const setLight = (rgb: [number, number, number] | null) => invoke<void>("set_light", { rgb });
+export const getFreeze = (id: string) => invoke<boolean | null>("get_freeze", { id });
+export const setFreeze = (id: string, on: boolean) => invoke<void>("set_freeze", { id, on });
+export const quickSetGoal = (hours: number) => invoke<void>("quick_set_goal", { hours });
+export type Session = { id: string; end: number; minutes: number };
+export type Statistics = { sessions: Session[]; minutes: Record<string, number>; unlocks: { id: string; name: string; icon: string | null; time: number }[] };
+export const statistics = () => invoke<Statistics>("statistics", { english: i18n.lang === "en" });
+/** source goes back to setCover; thumb is a URL, or a file path when local. */
+export type CoverOption = { source: string; thumb: string; local: boolean };
+export const coverOptions = (id: string) => invoke<CoverOption[]>("cover_options", { id });
+/** null = automatic cover. */
+export const setCover = (id: string, source: string | null) => invoke<Art>("set_cover", { id, source });
+/** Steam or RetroAchievements; null = the game has none. */
+export type Achievement = { name: string; description: string; icon: string | null; unlocked: boolean; time: number | null; hidden: boolean };
+export const getAchievements = (id: string) => invoke<Achievement[] | null>("get_achievements", { id, english: i18n.lang === "en" });
+/** Connected RetroAchievements user. */
+export const retroUser = () => invoke<string | null>("retro_user");
+/** Checks and stores the account; an empty user name disconnects. */
+export const retroConnect = (user: string, key: string) => invoke<string | null>("retro_connect", { user, key });
 export const setBackgroundRecording = (on: boolean) => invoke<void>("set_background_recording", { on });
 /** Game Bar screenshots and clips (Videos\Captures), newest first. */
 export type Capture = { path: string; name: string; video: boolean; modified: number };
@@ -36,6 +80,7 @@ export const listCaptures = () => invoke<Capture[]>("list_captures");
 export const openCapture = (path: string) => invoke<void>("open_capture", { path });
 export const settingsState = () => invoke<SettingsState>("settings_state");
 export const setAutostart = (on: boolean) => invoke<void>("set_autostart", { on });
+export const setQuickKey = (on: boolean) => invoke<void>("set_quick_key", { on });
 export const repairMsi = () => invoke<boolean>("repair_msi");
 /** Launcher updates (GitHub release repository). */
 export const checkUpdate = () => invoke<string | null>("check_update");
@@ -86,7 +131,7 @@ export const onGameEvent = (name: "game-ended" | "launch-timeout", cb: (id: stri
   listen<{ id: string }>(name, (e) => cb(e.payload.id));
 
 /** Quick menu (window "quick") over a running game. */
-export type QuickState = { id: string; title: string; profile: Profile; fps: number; fan: FanLevel; hz: number; hz_options: number[]; on_ac: boolean; overlay: boolean; autotdp: boolean };
+export type QuickState = { id: string; title: string; profile: Profile; fps: number; fan: FanLevel; hz: number; hz_options: number[]; on_ac: boolean; overlay: boolean; autotdp: boolean; /** Battery goal in hours, 0 = off. */ goal: number; /** Freezes while the library is open; null = not possible. */ freeze: boolean | null };
 export const quickSetOverlay = (on: boolean) => invoke<void>("quick_set_overlay", { on });
 export const quickSetAutotdp = (on: boolean) => invoke<void>("quick_set_autotdp", { on });
 export type OverlayStats = { fps: number | null; frame_ms: number | null; cpu_temp: number | null; cpu_load: number | null; battery: Battery | null; battery_w: number | null; auto_watts: number | null };

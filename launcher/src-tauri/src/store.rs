@@ -23,6 +23,24 @@ pub fn helper_dir() -> PathBuf {
     dir
 }
 
+/// Sets (or with None removes) text values in settings.json; the rest stays. A file that cannot be read is not overwritten.
+pub fn edit_settings(path: &Path, changes: &[(&str, Option<&str>)]) -> Result<(), String> {
+    let mut v: serde_json::Value = match std::fs::read(path) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("Nicht gespeichert: settings.json: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => return Err(format!("Nicht gespeichert: {e}")),
+    };
+    let map = v.as_object_mut().ok_or("Nicht gespeichert: settings.json")?;
+    for (key, value) in changes {
+        match value {
+            Some(text) => map.insert(key.to_string(), (*text).into()),
+            None => map.remove(*key),
+        };
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("Nicht gespeichert: {e}"))
+}
+
 /// Missing or unreadable cache yields an empty library, never an error.
 pub fn load_library(path: &Path) -> Vec<Game> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()

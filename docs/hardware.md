@@ -23,13 +23,19 @@ Text commands to MSI's own background service, the same channel that MSI Quick S
 - Modes: `userscenario_aiengine_set`, `userscenario_endurance_set`, `userscenario_manual_set`, `userscenario_get`
 - Watts in manual mode: `manual_pl1_dc_set:<W>` (battery) and `manual_pl1_ac_set:<W>` (charger). The launcher only sends 8 to 30 W.
 
-Sometimes the pipe stays busy for hours (`os error 231`). Restarting the scheduled task `MSI_Center_M_Server` and then the service "MSI Foundation Service" fixes it. `msirepair.rs` does exactly that.
+Sometimes the pipe stays busy for hours (`os error 231`). Ending `Command Center.exe` (it owns the pipe) and restarting the scheduled task `MSI_Center_M_Server` and then the service "MSI Foundation Service" fixes it. `msirepair.rs` does exactly that.
+
+## Stick light: controller HID interface
+
+Vendor interface `VID_0DB0&PID_1901&MI_01`, reports of 64 bytes, as in the Linux driver hid-msi. The launcher reads the lighting block at `0x024A` first, saves your own lighting, and only then writes. It never sends the command that stores data permanently. Code: `light.rs`.
 
 ## Claw button
 
 The firmware raises the WMI event `MSI_Event`; the lowest byte of `MSIEvt` is `0x29` for a short press. MSI's software then opens an `msi-mcm:` link. The launcher registers itself for that link type under `HKCU\Software\Classes\msi-mcm`.
 
-That MSI process has admin rights and passes them on, and so does AnyFSE (a home app for the Windows full screen experience). If the launcher finds itself running with admin rights, it restarts without them (`deelevate.rs`), so games never inherit them.
+A press of the right "Quick Settings" key ends in `0x58`. MSI then opens its Game Bar widget, unless the value `OSDVer` in `HKLM\SOFTWARE\WOW6432Node\MSI\MSI Center M` is below 2. MSI writes 2 again after every press, so `quickkey.rs` holds the value at 1 while the launcher runs. This is off by default.
+
+The MSI process behind the Claw button has admin rights and passes them on, and so does AnyFSE (a home app for the Windows full screen experience). If the launcher finds itself running with admin rights, it restarts without them (`deelevate.rs`), so games never inherit them.
 
 ## FPS
 

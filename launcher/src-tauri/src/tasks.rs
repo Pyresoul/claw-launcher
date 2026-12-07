@@ -1,4 +1,4 @@
-//! The launcher's elevated helper tasks (fan, stats, battery, MSI repair), registered by the launcher itself so the
+//! The launcher's elevated helper tasks (fan, stats, battery, MSI repair, Quick Settings key), registered by the launcher itself so the
 //! installer, the dev deploy and an elevated start (AnyFSE) all set them up the same way.
 //! No PowerShell in anything elevated: it loads modules and profilers named in the user's own environment, so any
 //! program of the user could run code as admin that way (review 2026-12-06).
@@ -6,12 +6,14 @@
 pub const ARG: &str = "--register-tasks";
 
 /// (name, argument, time limit, policy for a second start) of every helper task.
-const TASKS: [(&str, &str, &str, &str); 4] = [
+const TASKS: [(&str, &str, &str, &str); 5] = [
     ("ClawLauncherFan", crate::fantask::ARG, "PT1M", "Queue"),
     // A new run must not wait for an old one that is still ending.
     ("ClawLauncherStats", crate::stats::ARG, "PT24H", "Parallel"),
     ("ClawLauncherBattery", crate::battery::ARG, "PT1M", "Queue"),
     ("ClawLauncherMsiRepair", crate::msirepair::ARG, "PT2M", "IgnoreNew"),
+    // No time limit: runs as long as the launcher.
+    (crate::quickkey::TASK, crate::quickkey::ARG, "PT0S", "IgnoreNew"),
 ];
 
 /// A System32 program for elevated use: real system folder (not from %SystemRoot%, which the user can override)

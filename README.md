@@ -8,17 +8,21 @@ A private hobby project, written with the help of AI (Claude) and tested on a si
 
 ## What it does to your device
 
-- **The launcher and your games run without admin rights.** Four scheduled tasks run with admin rights, because Windows requires it. Each accepts only the request listed here:
+- **The launcher and your games run without admin rights.** Five scheduled tasks run with admin rights, because Windows requires it. Each accepts only the request listed here:
 
   | Task | What it does | Code |
   |---|---|---|
   | `ClawLauncherFan` | sets one of three fan levels | `fantask.rs`, `fan.rs` |
   | `ClawLauncherBattery` | sets the charge limit to 60, 80 or 100 % | `battery.rs` |
   | `ClawLauncherStats` | measures FPS and CPU temperature | `stats.rs` |
+  | `ClawLauncherQuickKey` | only if you switch it on: frees the right MSI key for the launcher's quick menu while the launcher runs | `quickkey.rs` |
   | `ClawLauncherMsiRepair` | restarts MSI's background service when it hangs | `msirepair.rs` |
 
 - **Fan, power, charge limit and the Claw button are locked to the Claw 8 AI+ A2VM** (`device.rs`). How these interfaces work: [docs/hardware.md](docs/hardware.md).
-- **Network:** covers and game info (Steam, libretro, and SteamGridDB with your own key), emulator downloads you start yourself, checks for new emulator versions, and its own updates. No telemetry, no account.
+- **Network:** covers, trailers, game info and achievement pictures (Steam, libretro, and SteamGridDB with your own key), average play times (SteamSpy), your RetroAchievements progress if you connect an account, shared game profiles from this repository, emulator downloads you start yourself, checks for new emulator versions, and its own updates. These services see your IP address and which game is asked for. No telemetry, no account needed.
+- **Freezing:** when you switch from a game to the library, the launcher pauses the game's processes. Never with anti-cheat, off by default for online games (`freeze.rs`).
+- **Stick light:** off by default. If you switch it on, the launcher writes colours to the controller's working memory, not to its flash (`light.rs`).
+- **Keys** for SteamGridDB and RetroAchievements are stored as plain text in `%APPDATA%\ClawLauncher\settings.json` and only sent to those services.
 - It starts with Windows. You can turn that off in the settings.
 - The uninstaller removes the scheduled tasks.
 
@@ -49,6 +53,10 @@ npm run tauri build -- --config src-tauri/tauri.ci.json
 The installer ends up in `launcher/src-tauri/target/release/bundle/nsis`. Tests: `npm test`, and `cargo test --lib` in `launcher/src-tauri`.
 
 Code comments are in English. The backend's messages are German and get translated in `launcher/src/lib/i18n.svelte.ts`.
+
+## Share a game profile
+
+Game page, Menu button, "Share my profile" opens a prefilled issue here. Accepted profiles go into [community/profiles.json](community/profiles.json).
 
 ## License
 

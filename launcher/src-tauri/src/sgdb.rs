@@ -9,6 +9,18 @@ pub fn key(settings: &Path) -> Option<String> {
     (!k.is_empty()).then(|| k.to_string())
 }
 
+/// Checks the key with SteamGridDB and stores it; empty = remove.
+pub fn set_key(settings: &Path, key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if !key.is_empty() {
+        let answer = crate::artwork::http_get_auth(&search_url("Hades"), Some(key)).ok().flatten().ok_or("SteamGridDB: Schlüssel falsch oder keine Verbindung")?;
+        if pick_id(&answer, "Hades") == Lookup::Unknown {
+            return Err("SteamGridDB: Schlüssel falsch oder keine Verbindung".into());
+        }
+    }
+    crate::store::edit_settings(settings, &[("steamgriddb_key", Some(key).filter(|k| !k.is_empty()))])
+}
+
 pub fn search_url(title: &str) -> String {
     format!("https://www.steamgriddb.com/api/v2/search/autocomplete/{}", crate::artwork::encode(title))
 }

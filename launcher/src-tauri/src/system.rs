@@ -78,6 +78,17 @@ pub fn cpu_load() -> Option<f32> {
 }
 
 /// Battery power in W: discharge rate on battery, charge rate on the power supply (WMI BatteryStatus, mW).
+/// Energy left in the battery (Wh).
+pub fn battery_left() -> Option<f32> {
+    let con = WMIConnection::with_namespace_path("ROOT\\WMI").ok()?;
+    let rows: Vec<std::collections::HashMap<String, Variant>> = con.raw_query("SELECT RemainingCapacity FROM BatteryStatus").ok()?;
+    match rows.into_iter().next()?.get("RemainingCapacity") {
+        Some(Variant::UI4(v)) => Some(*v as f32 / 1000.0),
+        Some(Variant::I4(v)) => Some(*v as f32 / 1000.0),
+        _ => None,
+    }
+}
+
 pub fn battery_watts() -> Option<f32> {
     let con = WMIConnection::with_namespace_path("ROOT\\WMI").ok()?;
     let rows: Vec<std::collections::HashMap<String, Variant>> = con.raw_query("SELECT DischargeRate, ChargeRate, Discharging FROM BatteryStatus").ok()?;

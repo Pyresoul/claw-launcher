@@ -2,7 +2,7 @@ import type { Game, Marks } from "./api";
 import { tr } from "./i18n.svelte";
 
 /** Store tabs, one tab per console ("platform:<name>" from Game.platform) and the emulator manager. */
-export type Tab = "all" | "recent" | "favorites" | "hidden" | "steam" | "ubisoft" | "epic" | "gog" | "ea" | "battlenet" | "manual" | "captures" | "emulators" | "settings" | `platform:${string}`;
+export type Tab = "start" | "install" | "all" | "recent" | "favorites" | "hidden" | "steam" | "ubisoft" | "epic" | "gog" | "ea" | "battlenet" | "manual" | "captures" | "emulators" | `platform:${string}` | `collection:${string}`;
 export type Dir = "up" | "down" | "left" | "right";
 
 const SOURCE_ORDER: Tab[] = ["steam", "epic", "gog", "ea", "battlenet", "ubisoft", "manual"];
@@ -15,14 +15,15 @@ const CONSOLES: [string, string][] = [
 ];
 const STORES: Record<string, string> = { steam: "Steam", epic: "Epic", gog: "GOG", ea: "EA", battlenet: "Battle.net", ubisoft: "Ubisoft" };
 const LABELS: Record<string, [string, string]> = {
-  all: ["Alle", "All"], recent: ["Zuletzt", "Recent"], favorites: ["Favoriten", "Favorites"], hidden: ["Ausgeblendet", "Hidden"],
-  manual: ["Eigene", "Own"], captures: ["Aufnahmen", "Captures"], emulators: ["Emulatoren", "Emulators"], settings: ["Einstellungen", "Settings"],
+  start: ["Start", "Home"], install: ["Nicht installiert", "Not installed"], all: ["Alle", "All"], recent: ["Zuletzt", "Recent"], favorites: ["Favoriten", "Favorites"], hidden: ["Ausgeblendet", "Hidden"],
+  manual: ["Eigene", "Own"], captures: ["Aufnahmen", "Captures"], emulators: ["Emulatoren", "Emulators"],
 };
 
 /** Store of a single game, for the library line and the game page. */
 export const storeName = (s: Game["source"]) => STORES[s] ?? (s === "manual" ? tr("Eigenes Spiel", "Own game") : "Retro");
 
 export function tabLabel(tab: Tab): string {
+  if (tab.startsWith("collection:")) return tab.slice("collection:".length);
   if (tab.startsWith("platform:")) {
     const name = tab.slice("platform:".length);
     return CONSOLES.find(([n]) => n === name)?.[1] ?? name;
@@ -36,7 +37,7 @@ export const RECENT_MAX = 18;
 export const NO_MARKS: Marks = { favorites: [], hidden: [], last_played: {} };
 
 /** "all", "Zuletzt"/"Favoriten" when they have games, every store that has games, one tab per console with games,
- *  "Ausgeblendet" when games are hidden, and always "emulators" and "settings" last. */
+ *  "Ausgeblendet" when games are hidden, and always "captures" and "emulators" last. */
 export function tabsFor(games: Game[], marks: Marks = NO_MARKS): Tab[] {
   const has = (tab: Tab) => visibleGames(games, tab, "", marks).length > 0;
   const markTabs = (["recent", "favorites"] as Tab[]).filter(has);
@@ -44,7 +45,7 @@ export function tabsFor(games: Game[], marks: Marks = NO_MARKS): Tab[] {
   const rank = (p: string) => { const i = CONSOLES.findIndex(([n]) => n === p); return i < 0 ? CONSOLES.length : i; };
   const platforms = [...new Set(games.filter((g) => g.source === "emulator" && g.platform).map((g) => g.platform!))]
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "de"));
-  return ["all", ...markTabs, ...SOURCE_ORDER.filter((s) => present.has(s as Game["source"])), ...platforms.map((p): Tab => `platform:${p}`), ...(has("hidden") ? (["hidden"] as Tab[]) : []), "captures", "emulators", "settings"];
+  return ["all", ...markTabs, ...SOURCE_ORDER.filter((s) => present.has(s as Game["source"])), ...platforms.map((p): Tab => `platform:${p}`), ...(has("hidden") ? (["hidden"] as Tab[]) : []), "captures", "emulators"];
 }
 
 /** Games of a tab, alphabetical (German collation), filtered by a case-insensitive title search.

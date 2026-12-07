@@ -163,6 +163,18 @@ fn log_focus(foreground: bool, tauri_focused: bool) {
     }
 }
 
+/// Vibrates every connected pad for `ms` (strength 0..1).
+pub fn rumble(strength: f32, ms: u64) {
+    use windows::Win32::UI::Input::XboxController::{XInputSetState, XINPUT_VIBRATION};
+    let v = (strength.clamp(0.0, 1.0) * 65535.0) as u16;
+    std::thread::spawn(move || {
+        let set = |v: u16| (0..4).for_each(|i| _ = unsafe { XInputSetState(i, &XINPUT_VIBRATION { wLeftMotorSpeed: v / 2, wRightMotorSpeed: v }) });
+        set(v);
+        std::thread::sleep(Duration::from_millis(ms.min(1000)));
+        set(0);
+    });
+}
+
 /// Polls XInput pads 0..3 every 16 ms. Pad events go to the window in front ("pad" main, "quick-pad" quick menu);
 /// a game in front gets none. View+Menu (QuickMenu) works always and opens the quick menu or the launcher.
 pub fn spawn(app: tauri::AppHandle) {

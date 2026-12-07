@@ -87,6 +87,30 @@ pub fn record(path: &Path, game_id: &str, minutes: u32, ended_at: u64) -> std::i
     std::fs::rename(&tmp, path)
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Session {
+    pub id: String,
+    /// unix seconds
+    pub end: u64,
+    pub minutes: u32,
+}
+
+/// One line per session (sessions.jsonl) for the statistics page.
+pub fn add_session(dir: &Path, id: &str, minutes: u32, end: u64) {
+    use std::io::Write;
+    if minutes == 0 {
+        return;
+    }
+    let Ok(line) = serde_json::to_string(&Session { id: id.into(), end, minutes }) else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("sessions.jsonl")) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+pub fn sessions(dir: &Path) -> Vec<Session> {
+    std::fs::read_to_string(dir.join("sessions.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
 /// Launcher-measured playtime; missing or corrupt file means none.
 pub fn load(path: &Path) -> HashMap<String, Played> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
@@ -95,6 +119,18 @@ pub fn load(path: &Path) -> HashMap<String, Played> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sessions_append_and_skip_damaged_lines() {
+        let d = std::env::temp_dir().join(format!("claw-sessions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        add_session(&d, "steam:1", 12, 100);
+        add_session(&d, "steam:2", 0, 110);
+        std::fs::OpenOptions::new().append(true).open(d.join("sessions.jsonl")).and_then(|mut f| std::io::Write::write_all(&mut f, b"{half\n")).unwrap();
+        add_session(&d, "steam:3", 5, 120);
+        assert_eq!(sessions(&d).iter().map(|s| (s.id.as_str(), s.minutes)).collect::<Vec<_>>(), [("steam:1", 12), ("steam:3", 5)]);
+    }
 
     const VDF: &str = r#""UserLocalConfigStore"
 {

@@ -23,6 +23,7 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
     }
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("Claw Overlay")
+        .additional_browser_args(crate::quick::BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)

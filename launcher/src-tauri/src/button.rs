@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use wmi::{Variant, WMIConnection};
 
+/// Right MSI key ("Quick Settings").
+pub const QUICK_BUTTON: u32 = 0x58;
 pub const CLAW_BUTTON: u32 = 0x29;
 const MSI_CENTER_EXE: &str = "MSI Center M.exe";
 
@@ -39,10 +41,19 @@ fn listen(app: &AppHandle) -> Result<(), String> {
     crate::msi::log("button: listening");
     for ev in events {
         let ev = ev.map_err(|e| e.to_string())?;
-        if ev.get("MSIEvt").and_then(as_u32).is_some_and(is_claw_button) {
+        let Some(evt) = ev.get("MSIEvt").and_then(as_u32) else { continue };
+        if evt & 0xFF == QUICK_BUTTON {
+            let free = crate::quickkey::enabled() && crate::device::supported();
+            crate::msi::log(&format!("button: quick settings pressed, ours {free}"));
+            if free {
+                crate::quick::toggle(app);
+            }
+        } else if !is_claw_button(evt) {
+            crate::msi::log(&format!("button: event {evt:#x}"));
+        } else {
             *LAST_PRESS.lock().unwrap() = Some(Instant::now());
             crate::msi::log("button: claw pressed");
-            crate::quick::on_trigger(app);
+            crate::quick::on_claw(app);
         }
     }
     Err("event stream ended".into())

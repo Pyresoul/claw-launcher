@@ -1,4 +1,7 @@
 <script lang="ts">
+  import "../app.css";
+  import "$lib/motion.svelte";
+  import "$lib/theme.svelte";
   import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import Overlay from "$lib/Overlay.svelte";
   import QuickPanel from "$lib/QuickPanel.svelte";

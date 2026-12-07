@@ -1,9 +1,12 @@
+pub mod achievements;
 pub mod artwork;
 pub mod autotdp;
 pub mod battery;
 pub mod capture;
 pub mod autostart;
 pub mod button;
+pub mod community;
+pub mod covers;
 pub mod deelevate;
 pub mod device;
 pub mod ec;
@@ -11,6 +14,8 @@ pub mod emulators;
 pub mod fan;
 pub mod fantask;
 pub mod fps;
+pub mod freeze;
+pub mod goal;
 pub mod hz;
 pub mod system;
 pub mod tasks;
@@ -19,13 +24,17 @@ pub mod stats;
 pub mod igcl;
 pub mod input;
 pub mod launch;
+pub mod light;
 pub mod marks;
 pub mod playtime;
 pub mod power;
 pub mod profiles;
 pub mod quick;
+pub mod quickkey;
+pub mod report;
 pub mod resume;
 pub mod saves;
+pub mod retro;
 pub mod retroart;
 pub mod sgdb;
 pub mod library;
@@ -33,6 +42,7 @@ pub mod meta;
 pub mod msi;
 pub mod msirepair;
 pub mod overlay;
+pub mod steamstore;
 pub mod store;
 
 use library::{manual::ManualScanner, scan_all, steam::SteamScanner, ubisoft::UbisoftScanner, Game, ScanReport, Scanner};
@@ -49,6 +59,8 @@ struct AppState {
     launching: std::sync::atomic::AtomicBool,
     /// Game started from the launcher whose end we can detect; the quick menu acts on it.
     running: Mutex<Option<String>>,
+    /// Steam games that are not installed (steam_owned).
+    owned: Mutex<Vec<Game>>,
 }
 
 /// Id of the game running from the launcher, if any.
@@ -78,18 +90,232 @@ fn find_game(app: &AppHandle, id: &str) -> Option<Game> {
     app.state::<AppState>().games.lock().unwrap().iter().find(|g| g.id == id).cloned()
 }
 
+/// Also finds Steam games that are not installed.
+fn find_any(app: &AppHandle, id: &str) -> Option<Game> {
+    find_game(app, id).or_else(|| app.state::<AppState>().owned.lock().unwrap().iter().find(|g| g.id == id).cloned())
+}
+
+/// The user's Steam games that are not installed.
+#[tauri::command]
+async fn steam_owned(app: AppHandle) -> Result<Vec<Game>, String> {
+    let mut list = tauri::async_runtime::spawn_blocking(steamstore::owned).await.map_err(|e| e.to_string())??;
+    let state = app.state::<AppState>();
+    let installed: std::collections::HashSet<String> = state.games.lock().unwrap().iter().map(|g| g.id.clone()).collect();
+    list.retain(|g| !installed.contains(&g.id));
+    *state.owned.lock().unwrap() = list.clone();
+    Ok(list)
+}
+
+/// Opens Steam's own install or uninstall dialog.
+#[tauri::command]
+fn steam_dialog(id: String, uninstall: bool) -> Result<(), String> {
+    let appid = id.strip_prefix("steam:").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())).ok_or("Kein Steam-Spiel")?;
+    let url = format!("steam://{}/{appid}", if uninstall { "uninstall" } else { "install" });
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| format!("Steam: {e}"))
+}
+
+/// Store trailer of a Steam game.
+#[tauri::command]
+async fn get_trailer(id: String) -> Option<steamstore::Trailer> {
+    let appid = id.strip_prefix("steam:")?.to_string();
+    tauri::async_runtime::spawn_blocking(move || steamstore::item(&appid).as_ref().and_then(steamstore::trailer)).await.ok().flatten()
+}
+
+/// Settings other Claw owners use for this game.
+#[tauri::command]
+async fn community_profile(id: String) -> Option<community::Preset> {
+    tauri::async_runtime::spawn_blocking(move || community::get(&id)).await.ok().flatten()
+}
+
+/// Takes over the community settings; they apply from the next start of the game.
+#[tauri::command]
+async fn apply_community(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = community::get(&id).ok_or("Kein Community-Profil")?;
+        let save = |r: std::io::Result<()>| r.map_err(|e| format!("Nicht gespeichert: {e}"));
+        if p.watts > 0 {
+            save(profiles::set_for(&profiles_path(), &id, false, msi::Profile::Manual(p.watts)))?;
+            save(profiles::set_for(&profiles_path(), &id, true, msi::Profile::Manual(p.watts)))?;
+        }
+        if p.fps > 0 {
+            save(fps::set(&fps_path(), &id, p.fps))?;
+        }
+        if p.hz > 0 && system::refresh_rates().contains(&p.hz) {
+            save(hz::set(&hz_path(), &id, p.hz))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_hz(id: String) -> u32 {
+    hz::get(&hz_path(), &id)
+}
+
+/// Median play time of all owners in minutes.
+#[tauri::command]
+async fn typical_minutes(id: String) -> Option<u32> {
+    let appid = id.strip_prefix("steam:")?.to_string();
+    tauri::async_runtime::spawn_blocking(move || steamstore::median_minutes(&appid)).await.ok().flatten()
+}
+
+#[tauri::command]
+async fn steam_downloads() -> Vec<library::steam::Download> {
+    tauri::async_runtime::spawn_blocking(library::steam::downloads).await.unwrap_or_default()
+}
+
+type Collections = std::collections::BTreeMap<String, Vec<String>>;
+
+fn collections_path() -> PathBuf {
+    store::data_dir().join("collections.json")
+}
+
+/// The user's own collections: name -> game ids.
+#[tauri::command]
+fn get_collections() -> Collections {
+    std::fs::read(collections_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_collections(all: Collections) -> Result<(), String> {
+    let tmp = collections_path().with_extension("json.tmp");
+    serde_json::to_vec(&all).map_err(std::io::Error::from).and_then(|b| std::fs::write(&tmp, b)).and_then(|_| std::fs::rename(&tmp, collections_path())).map_err(|e| format!("Nicht gespeichert: {e}"))
+}
+
+#[tauri::command]
+async fn set_sgdb_key(key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || sgdb::set_key(&store::data_dir().join("settings.json"), &key)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn own_background() -> Option<PathBuf> {
+    covers::background()
+}
+
+/// Writes the bug report and opens it, so the user sees what is in it.
+#[tauri::command]
+async fn make_report(app: AppHandle) -> Result<PathBuf, String> {
+    let version = app.package_info().version.to_string();
+    let file = tauri::async_runtime::spawn_blocking(move || report::write(&version)).await.map_err(|e| e.to_string())??;
+    let _ = std::process::Command::new("notepad.exe").arg(&file).spawn();
+    Ok(file)
+}
+
+/// Short vibration of the controller.
+#[tauri::command]
+fn rumble(strength: f32, ms: u64) {
+    input::rumble(strength, ms);
+}
+
+/// Stick light in a colour; null = the user's own lighting again.
+#[tauri::command]
+async fn set_light(rgb: Option<[u8; 3]>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || rgb.map_or_else(light::restore, light::set)).await.map_err(|e| e.to_string())?
+}
+
+/// Game freezes while the library is open; None = not possible.
+#[tauri::command]
+async fn get_freeze(app: AppHandle, id: String) -> Option<bool> {
+    let game = find_game(&app, &id)?;
+    tauri::async_runtime::spawn_blocking(move || freeze::get(&game)).await.ok().flatten()
+}
+
+#[tauri::command]
+fn set_freeze(id: String, on: bool) -> Result<(), String> {
+    freeze::set(&id, on).map_err(|e| format!("Nicht gespeichert: {e}"))
+}
+
+#[derive(serde::Serialize)]
+struct Unlock {
+    id: String,
+    name: String,
+    icon: Option<String>,
+    time: u64,
+}
+
+#[derive(serde::Serialize)]
+struct Statistics {
+    /// Sessions played through the launcher, oldest first.
+    sessions: Vec<playtime::Session>,
+    /// Total minutes per game (Steam's count where there is one).
+    minutes: std::collections::HashMap<String, u32>,
+    /// Steam achievements of the installed games, newest first.
+    unlocks: Vec<Unlock>,
+}
+
+/// Raw numbers for the statistics page.
+#[tauri::command]
+async fn statistics(app: AppHandle, english: bool) -> Statistics {
+    let games = app.state::<AppState>().games.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let own = playtime::load(&store::data_dir().join("playtime.json"));
+        let steam = playtime::steam_played();
+        let mut minutes = std::collections::HashMap::new();
+        let mut unlocks = vec![];
+        for g in &games {
+            let total = steam.get(g.id.trim_start_matches("steam:")).filter(|_| g.source == library::Source::Steam).and_then(|p| p.minutes).or(own.get(&g.id).and_then(|p| p.minutes));
+            if let Some(m) = total.filter(|m| *m > 0) {
+                minutes.insert(g.id.clone(), m);
+            }
+            if g.source == library::Source::Steam {
+                let list = achievements::for_game(g, english).ok().flatten().unwrap_or_default();
+                unlocks.extend(list.into_iter().filter_map(|a| Some(Unlock { id: g.id.clone(), name: a.name, icon: a.icon, time: a.time? })));
+            }
+        }
+        unlocks.sort_by_key(|u| std::cmp::Reverse(u.time));
+        Statistics { sessions: playtime::sessions(&store::data_dir()), minutes, unlocks }
+    })
+    .await
+    .unwrap_or(Statistics { sessions: vec![], minutes: Default::default(), unlocks: vec![] })
+}
+
 /// Cover, hero and logo paths (cache, Steam cache or CDN); may download, so it runs off the UI thread.
 #[tauri::command]
 async fn get_art(app: AppHandle, id: String) -> artwork::Art {
-    let Some(game) = find_game(&app, &id) else { return Default::default() };
+    let Some(game) = find_any(&app, &id) else { return Default::default() };
     tauri::async_runtime::spawn_blocking(move || artwork::art_for(&game)).await.unwrap_or_default()
+}
+
+/// Images to choose a cover from.
+#[tauri::command]
+async fn cover_options(app: AppHandle, id: String) -> Result<Vec<covers::CoverOption>, String> {
+    let game = find_game(&app, &id).ok_or("Spiel nicht gefunden")?;
+    tauri::async_runtime::spawn_blocking(move || covers::options(&game)).await.map_err(|e| e.to_string())?
+}
+
+/// Sets a game's cover (null = automatic) and returns its new art.
+#[tauri::command]
+async fn set_cover(app: AppHandle, id: String, source: Option<String>) -> Result<artwork::Art, String> {
+    let game = find_game(&app, &id).ok_or("Spiel nicht gefunden")?;
+    tauri::async_runtime::spawn_blocking(move || covers::set(&game, source.as_deref()).map(|_| artwork::art_for(&game))).await.map_err(|e| e.to_string())?
 }
 
 /// Description, playtime, last played and size for the detail page.
 #[tauri::command]
 async fn get_meta(app: AppHandle, id: String, english: bool) -> meta::GameMeta {
-    let Some(game) = find_game(&app, &id) else { return Default::default() };
+    let Some(game) = find_any(&app, &id) else { return Default::default() };
     tauri::async_runtime::spawn_blocking(move || meta::meta_for(&game, english)).await.unwrap_or_default()
+}
+
+/// Steam or RetroAchievements list for the game page; None = the game has none (or none are known).
+#[tauri::command]
+async fn get_achievements(app: AppHandle, id: String, english: bool) -> Result<Option<Vec<achievements::Achievement>>, String> {
+    let Some(game) = find_game(&app, &id) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || achievements::for_game(&game, english)).await.map_err(|e| e.to_string())?
+}
+
+/// Connected RetroAchievements user.
+#[tauri::command]
+fn retro_user() -> Option<String> {
+    retro::user()
+}
+
+/// Checks and stores the RetroAchievements account; an empty user name disconnects.
+#[tauri::command]
+async fn retro_connect(user: String, key: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || retro::connect(&user, &key)).await.map_err(|e| e.to_string())?
 }
 
 fn marks_path() -> PathBuf {
@@ -131,6 +357,7 @@ struct SettingsState {
     tasks: Vec<(String, bool)>,
     sgdb_key: bool,
     background_recording: Option<bool>,
+    quick_key: bool,
 }
 
 /// Everything the settings page shows; the MSI and task checks take a moment, so off the main thread.
@@ -145,10 +372,20 @@ async fn settings_state(app: AppHandle) -> SettingsState {
         tasks: tasks::status(),
         sgdb_key: sgdb::key(&store::data_dir().join("settings.json")).is_some(),
         background_recording: capture::background_recording(),
+        quick_key: quickkey::enabled(),
     })
     .await
     .map_err(|e| e.to_string())
-    .unwrap_or(SettingsState { version: String::new(), overlay: false, autostart: false, msi_ok: false, tasks: vec![], sgdb_key: false, background_recording: None })
+    .unwrap_or(SettingsState { version: String::new(), overlay: false, autostart: false, msi_ok: false, tasks: vec![], sgdb_key: false, background_recording: None, quick_key: false })
+}
+
+/// Windows visual effects are set to "Adjust for best performance".
+#[tauri::command]
+fn performance_preset() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects")
+        .and_then(|k| k.get_value::<u32, _>("VisualFXSetting"))
+        .is_ok_and(|v| v == 2)
 }
 
 /// Whether this is the Claw 8 AI+; the UI hides the hardware features otherwise.
@@ -213,12 +450,22 @@ async fn battery_health() -> Option<(u32, u32)> {
 /// Battery charge limit in % (100 = none), read or set through the battery task.
 #[tauri::command]
 async fn battery_limit(set: Option<u8>) -> Result<u8, String> {
-    tauri::async_runtime::spawn_blocking(move || battery::request(set, &store::data_dir(), &store::helper_dir())).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, helper) = (store::data_dir(), store::helper_dir());
+        set.map_or_else(|| battery::request(None, &dir, &helper), |p| battery::choose(p, &dir, &helper))
+    })
+    .await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 fn set_autostart(on: bool) -> Result<(), String> {
     autostart::set_enabled(on).map_err(|e| format!("Autostart: {e}"))
+}
+
+/// Right MSI key: quick menu of the launcher or MSI's own.
+#[tauri::command]
+async fn set_quick_key(on: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || quickkey::set_enabled(on)).await.map_err(|e| e.to_string())?.map_err(|e| format!("Nicht gespeichert: {e}"))
 }
 
 /// Settings page: restarts MSI now (elevated repair task); true when MSI answers afterwards.
@@ -405,7 +652,7 @@ fn reapply_power(app: &AppHandle) {
         msi::log(&format!("power again: no game, restore -> {r:?}"));
         return;
     };
-    if autotdp::get(&autotdp_path(), &id) {
+    if automatic(&id) {
         AUTO_RESEND.store(true, Ordering::SeqCst);
         return;
     }
@@ -426,6 +673,7 @@ fn on_wake(app: &AppHandle, slept: std::time::Duration) {
     });
     if msi_ok {
         reapply_power(app);
+        battery::keep();
     } else {
         msirepair::kick(msi::answers); // re-applies the power state when done
     }
@@ -466,7 +714,7 @@ fn follow_power_source(app: AppHandle, id: String, current: std::sync::Arc<std::
             }
             was_ac = ac;
             // With Auto-TDP on, the controller owns the watt limit.
-            if autotdp::get(&autotdp_path(), &id) {
+            if automatic(&id) {
                 continue;
             }
             let _power = power::LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -494,6 +742,10 @@ async fn launch(app: AppHandle, id: String) -> Result<Option<String>, String> {
 }
 
 async fn launch_game(app: &AppHandle, id: String) -> Result<Option<String>, String> {
+    if running_game(app).as_ref() == Some(&id) {
+        quick::to_game(app);
+        return Ok(None);
+    }
     let game = find_game(app, &id).ok_or("Spiel nicht gefunden")?;
     let profile = profiles::get_for(&profiles_path(), &id, system::on_ac());
     let fps = fps::get(&fps_path(), &id);
@@ -568,6 +820,8 @@ async fn launch_game(app: &AppHandle, id: String) -> Result<Option<String>, Stri
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let minutes = (played.as_secs() / 60) as u32;
             let _ = playtime::record(&store::data_dir().join("playtime.json"), &id, minutes, now);
+            playtime::add_session(&store::data_dir(), &id, minutes, now);
+            freeze::thaw();
             if cur_e.load(Ordering::SeqCst) != my_gen {
                 return;
             }
@@ -599,13 +853,23 @@ struct QuickState {
     on_ac: bool,
     overlay: bool,
     autotdp: bool,
+    /// Battery goal in hours, 0 = off.
+    goal: u32,
+    /// Freezes while the library is open; None = not possible.
+    freeze: Option<bool>,
 }
 
 /// Running game and its profile for the quick menu; None when no game runs.
 #[tauri::command]
-fn quick_state(app: AppHandle) -> Option<QuickState> {
-    let id = running_game(&app)?;
-    let title = find_game(&app, &id).map(|g| g.title).unwrap_or_else(|| id.clone());
+async fn quick_state(app: AppHandle) -> Option<QuickState> {
+    tauri::async_runtime::spawn_blocking(move || read_quick_state(&app)).await.ok().flatten()
+}
+
+fn read_quick_state(app: &AppHandle) -> Option<QuickState> {
+    let id = running_game(app)?;
+    let game = find_game(app, &id);
+    let freeze = game.as_ref().and_then(freeze::get);
+    let title = game.map(|g| g.title).unwrap_or_else(|| id.clone());
     let on_ac = system::on_ac();
     let profile = profiles::get_for(&profiles_path(), &id, on_ac);
     let fps = fps::get(&fps_path(), &id);
@@ -613,7 +877,7 @@ fn quick_state(app: AppHandle) -> Option<QuickState> {
     let hz = hz::get(&hz_path(), &id);
     let hz_options = system::refresh_rates();
     let autotdp = autotdp::get(&autotdp_path(), &id);
-    Some(QuickState { id, title, profile, fps, fan, hz, hz_options, on_ac, overlay: overlay::enabled(&overlay_path()), autotdp })
+    Some(QuickState { id, title, profile, fps, fan, hz, hz_options, on_ac, overlay: overlay::enabled(&overlay_path()), autotdp, goal: goal::hours(), freeze })
 }
 
 #[derive(serde::Serialize)]
@@ -695,6 +959,7 @@ async fn quick_apply(app: AppHandle, profile: msi::Profile) -> Result<(), String
         }
         // A fixed profile ends Auto-TDP; switched off under the lock, so the controller cannot overwrite it.
         let _ = autotdp::set(&autotdp_path(), &id_b, false);
+        goal::set(0);
         power::begin(profile, &msi::pipe_send, &power_store())
     })
     .await
@@ -729,6 +994,9 @@ async fn quick_set_overlay(app: AppHandle, on: bool) -> Result<(), String> {
 /// Auto-TDP on/off for the running game; the controller (follow_autotdp) picks it up within 2 s.
 #[tauri::command]
 fn quick_set_autotdp(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        goal::set(0);
+    }
     let id = running_game(&app).ok_or("Kein Spiel läuft")?;
     autotdp::set(&autotdp_path(), &id, on).map_err(|e| format!("Nicht gespeichert: {e}"))
 }
@@ -755,17 +1023,45 @@ async fn overlay_stats() -> OverlayStats {
     .unwrap_or(OverlayStats { fps: None, frame_ms: None, cpu_temp: None, cpu_load: None, battery: None, battery_w: None, auto_watts: None })
 }
 
+/// Battery goal in hours (0 = off) for the running game; replaces Auto-TDP and the fixed watts while it is on.
+#[tauri::command]
+fn quick_set_goal(app: AppHandle, hours: u32) -> Result<(), String> {
+    if !goal::HOURS.contains(&hours) {
+        return Err(format!("{hours} h wird nicht angeboten"));
+    }
+    let id = running_game(&app).ok_or("Kein Spiel läuft")?;
+    if hours > 0 {
+        autotdp::set(&autotdp_path(), &id, false).map_err(|e| format!("Nicht gespeichert: {e}"))?;
+    }
+    goal::set(hours);
+    Ok(())
+}
+
+/// The launcher sets the watts of this game itself right now.
+fn automatic(id: &str) -> bool {
+    autotdp::get(&autotdp_path(), id) || (goal::hours() > 0 && !system::on_ac())
+}
+
 /// While the game runs and Auto-TDP is on for it: every 2 s one controller step from the measured FPS.
+/// A battery goal uses the same loop with a step every 10 s from the measured draw.
 fn follow_autotdp(app: AppHandle, id: String, current: std::sync::Arc<AtomicU64>, my_gen: u64) {
     std::thread::spawn(move || {
         let mut state: Option<(u32, u32)> = None; // (watts, calm)
+        let (mut round, mut floor, mut low_fps) = (0u32, 0u32, None::<u32>);
         while current.load(Ordering::SeqCst) == my_gen {
             std::thread::sleep(std::time::Duration::from_secs(2));
             if running_game(&app).as_deref() != Some(id.as_str()) {
                 AUTO_WATTS.store(0, Ordering::SeqCst);
                 return;
             }
-            if !autotdp::get(&autotdp_path(), &id) {
+            if freeze::active() {
+                continue; // a frozen game draws nothing and has no FPS
+            }
+            let goal = goal::remaining().filter(|_| !system::on_ac());
+            if goal.is_none() && low_fps.take().is_some() {
+                let _ = apply_fps(fps::get(&fps_path(), &id), || running_game(&app).as_deref() == Some(id.as_str()));
+            }
+            if !automatic(&id) {
                 if state.take().is_some() {
                     AUTO_WATTS.store(0, Ordering::SeqCst);
                     // Switched off: back to the game's own profile instead of the last automatic watt value.
@@ -778,20 +1074,41 @@ fn follow_autotdp(app: AppHandle, id: String, current: std::sync::Arc<AtomicU64>
                 }
                 continue;
             }
-            let Some(fps) = stats::latest(&store::data_dir(), &store::helper_dir()).and_then(|s| s.fps) else { continue };
             let (w, calm) = state.unwrap_or_else(|| match profiles::get_for(&profiles_path(), &id, system::on_ac()) {
                 msi::Profile::Manual(w) => (w, 0),
                 _ => (17, 0),
             });
-            let target = autotdp::target(fps::get(&fps_path(), &id));
-            let (next, calm) = autotdp::next_watts(w, fps, target, calm);
+            let (next, calm, why) = if let Some(hours) = goal {
+                round += 1;
+                if state.is_some() && round % 5 != 0 {
+                    continue;
+                }
+                let (Some(left), Some(draw)) = (system::battery_left(), system::battery_watts()) else { continue };
+                let next = goal::next_watts(w, left, hours, draw);
+                // Already at the lowest limit and still too much: fewer frames.
+                floor = if w == msi::PL1_MIN && draw > left / hours.max(0.1) + 1.0 { floor + 1 } else { 0 };
+                if floor >= 3 {
+                    floor = 0;
+                    if let Some(f) = goal::lower_fps(low_fps.unwrap_or_else(|| fps::get(&fps_path(), &id))) {
+                        let r = apply_fps(f, || running_game(&app).as_deref() == Some(id.as_str()));
+                        msi::log(&format!("battery goal: {f} FPS -> {r:?}"));
+                        low_fps = Some(f);
+                    }
+                }
+                (next, 0, format!("battery goal {hours:.1} h, {left:.0} Wh, {draw:.1} W"))
+            } else {
+                let Some(fps) = stats::latest(&store::data_dir(), &store::helper_dir()).and_then(|s| s.fps) else { continue };
+                let target = autotdp::target(fps::get(&fps_path(), &id));
+                let (next, calm) = autotdp::next_watts(w, fps, target, calm);
+                (next, calm, format!("autotdp {fps:.0}/{target} fps"))
+            };
             if state.is_none() || next != w || AUTO_RESEND.swap(false, Ordering::SeqCst) {
                 let _power = power::LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 if running_game(&app).as_deref() != Some(id.as_str()) {
                     return;
                 }
                 let r = power::begin(msi::Profile::Manual(next), &msi::pipe_send, &power_store());
-                msi::log(&format!("autotdp {fps:.0}/{target} fps: {w} -> {next} W -> {r:?}"));
+                msi::log(&format!("{why}: {w} -> {next} W -> {r:?}"));
                 if r.is_err() {
                     // Not applied: keep the last value that is really set, try again next round.
                     AUTO_RESEND.store(true, Ordering::SeqCst);
@@ -840,8 +1157,7 @@ fn quick_close(app: AppHandle) {
 /// Y in the quick menu: open the library.
 #[tauri::command]
 fn quick_library(app: AppHandle) {
-    quick::close(&app, false);
-    button::bring_to_front(&app, "main");
+    quick::to_library(&app);
 }
 
 pub fn show_launcher(app: &AppHandle) {
@@ -870,6 +1186,10 @@ pub fn run() {
     }
     if std::env::args().any(|a| a == battery::ARG) {
         battery::serve(&store::data_path(), &store::helper_dir(), ec::charge_limit, ec::set_charge_limit);
+        return;
+    }
+    if std::env::args().any(|a| a == quickkey::ARG) {
+        quickkey::serve(&store::data_path());
         return;
     }
     if std::env::args().any(|a| a == msirepair::ARG) {
@@ -904,12 +1224,18 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .manage(emulators::service::InstallLocks::default())
-        .manage(AppState { games: Mutex::new(store::load_library(&library_path())), launch_gen: Arc::new(AtomicU64::new(0)), launching: Default::default(), running: Mutex::new(None) })
+        .manage(AppState { games: Mutex::new(store::load_library(&library_path())), launch_gen: Arc::new(AtomicU64::new(0)), launching: Default::default(), running: Mutex::new(None), owned: Default::default() })
         .setup(|app| {
             input::spawn(app.handle().clone());
             button::spawn(app.handle().clone());
+            quickkey::spawn();
+            std::thread::spawn(freeze::recover);
             let repaired = app.handle().clone();
-            let _ = msirepair::AFTER.set(Box::new(move || reapply_power(&repaired)));
+            let _ = msirepair::AFTER.set(Box::new(move || {
+                reapply_power(&repaired);
+                battery::keep();
+            }));
+            battery::keep();
             let wake_app = app.handle().clone();
             resume::spawn(move |slept| on_wake(&wake_app, slept));
             if !cfg!(debug_assertions) {
@@ -937,7 +1263,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![get_library, rescan, launch, report_ready, get_art, get_meta, get_profile, set_profile,
             quick_state, quick_apply, quick_apply_fps, quick_apply_fan, quick_close, quick_library, get_fps, get_fan,
-            device_supported, quick_system, set_brightness, set_volume, quick_apply_hz, quick_end_game, get_marks, set_mark, quick_set_overlay, quick_set_autotdp, overlay_stats, set_radio, update::check_update, update::install_update, settings_state, set_autostart, repair_msi, set_background_recording, list_captures, open_capture, battery_limit, battery_health, saves_state, backup_saves,
+            community_profile, apply_community, get_hz, typical_minutes, steam_downloads, get_collections, set_collections, set_sgdb_key, own_background, make_report, steam_owned, steam_dialog, get_trailer, rumble, set_light, get_freeze, set_freeze, statistics, quick_set_goal, device_supported, set_quick_key, performance_preset, cover_options, set_cover, get_achievements, retro_user, retro_connect, quick_system, set_brightness, set_volume, quick_apply_hz, quick_end_game, get_marks, set_mark, quick_set_overlay, quick_set_autotdp, overlay_stats, set_radio, update::check_update, update::install_update, settings_state, set_autostart, repair_msi, set_background_recording, list_captures, open_capture, battery_limit, battery_health, saves_state, backup_saves,
             emulators::commands::list_emulators, emulators::commands::check_emulator_updates,
             emulators::commands::install_emulator, emulators::commands::launch_emulator])
         .run(tauri::generate_context!())

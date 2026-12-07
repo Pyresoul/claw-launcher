@@ -53,6 +53,35 @@ pub fn request(set: Option<u8>, requests: &Path, answers: &Path) -> Result<u8, S
     Err("Akku-Aufgabe antwortet nicht".into())
 }
 
+/// The user's choice: MSI goes back to its own limit when its programs restart (standby, repair, boot).
+fn chosen_file(dir: &Path) -> std::path::PathBuf {
+    dir.join("battery-limit.txt")
+}
+
+fn chosen(dir: &Path) -> Option<u8> {
+    std::fs::read_to_string(chosen_file(dir)).ok()?.trim().parse().ok().filter(|p| STEPS.contains(p))
+}
+
+/// Settings page: sets the limit and remembers it.
+pub fn choose(percent: u8, requests: &Path, answers: &Path) -> Result<u8, String> {
+    let now = request(Some(percent), requests, answers)?;
+    std::fs::write(chosen_file(requests), percent.to_string()).map_err(|e| format!("Angewendet, aber nicht gespeichert: {e}"))?;
+    Ok(now)
+}
+
+/// Puts the remembered limit back 20 s from now, once MSI has settled.
+pub fn keep() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(20));
+        let (dir, helper) = (crate::store::data_dir(), crate::store::helper_dir());
+        let Some(want) = chosen(&dir) else { return };
+        if request(None, &dir, &helper).is_ok_and(|now| now != want) {
+            let r = request(Some(want), &dir, &helper);
+            crate::msi::log(&format!("battery: limit {want} % again -> {r:?}"));
+        }
+    });
+}
+
 /// Task side (elevated): reads or sets, answers in `answers` (protected helper folder).
 pub fn serve(requests: &Path, answers: &Path, read: impl Fn() -> Result<u8, String>, write: impl Fn(u8) -> Result<u8, String>) {
     let Some(req) = std::fs::read(requests.join("battery-request.json")).ok().and_then(|b| serde_json::from_slice::<Request>(&b).ok()) else {
@@ -75,6 +104,17 @@ pub fn serve(requests: &Path, answers: &Path, read: impl Fn() -> Result<u8, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembered_limit_must_be_a_step() {
+        let d = std::env::temp_dir().join(format!("claw-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (text, want) in [("80
+", Some(80)), ("77", None), ("x", None)] {
+            std::fs::write(chosen_file(&d), text).unwrap();
+            assert_eq!(chosen(&d), want);
+        }
+    }
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("claw-bat-{name}-{}", std::process::id()));

@@ -46,6 +46,37 @@ pub fn parse_app_manifest(acf: &str, library: &Path) -> Option<Game> {
     })
 }
 
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Download {
+    pub id: String,
+    pub title: String,
+    pub percent: u8,
+    pub paused: bool,
+}
+
+/// Running or waiting download in an appmanifest.
+pub fn parse_download(acf: &str) -> Option<Download> {
+    const RUNNING: u32 = 256;
+    let parsed = keyvalues_parser::parse(acf).ok()?.into_vdf();
+    let obj = parsed.value.get_obj()?;
+    let num = |key: &str| str_field(obj, key).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let (flags, total, done) = (num("StateFlags") as u32, num("BytesToDownload"), num("BytesDownloaded"));
+    let appid = str_field(obj, "appid")?;
+    let running = flags & RUNNING != 0;
+    // Waiting updates of installed games are no news; an unfinished first install is.
+    let first = flags & FULLY_INSTALLED == 0 && flags & UPDATE_STARTED != 0;
+    if total == 0 || done >= total || !(running || first) || NOT_GAMES.contains(&appid.as_str()) {
+        return None;
+    }
+    Some(Download { id: format!("steam:{appid}"), title: str_field(obj, "name")?, percent: (done * 100 / total) as u8, paused: !running })
+}
+
+pub fn downloads() -> Vec<Download> {
+    let Some(vdf) = steam_root().and_then(|r| std::fs::read_to_string(r.join("steamapps").join("libraryfolders.vdf")).ok()) else { return vec![] };
+    let files = parse_library_folders(&vdf).unwrap_or_default().into_iter().flat_map(|l| std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten());
+    files.map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "acf")).filter_map(|p| parse_download(&std::fs::read_to_string(p).ok()?)).collect()
+}
+
 fn str_field(obj: &keyvalues_parser::Obj, key: &str) -> Option<String> {
     obj.get(key)?.first()?.get_str().map(str::to_owned)
 }
@@ -103,6 +134,16 @@ mod tests {
     fn library_folders_multiple_drives() {
         let libs = parse_library_folders(&fixture("libraryfolders.vdf")).unwrap();
         assert_eq!(libs, [PathBuf::from(r"C:\Program Files (x86)\Steam"), PathBuf::from(r"D:\SteamLibrary")]);
+    }
+
+    #[test]
+    fn downloads_from_manifests() {
+        let acf = |flags: u32, done: u32| format!("\"AppState\" {{ \"appid\" \"7\" \"name\" \"A\" \"StateFlags\" \"{flags}\" \"BytesToDownload\" \"200\" \"BytesDownloaded\" \"{done}\" }}");
+        assert_eq!(parse_download(&acf(1282, 50)), Some(Download { id: "steam:7".into(), title: "A".into(), percent: 25, paused: false }));
+        assert!(parse_download(&acf(1026, 0)).unwrap().paused);
+        assert_eq!(parse_download(&acf(4, 50)), None, "installed, old numbers");
+        assert_eq!(parse_download(&acf(1030, 50)), None, "waiting update");
+        assert_eq!(parse_download(&acf(1282, 200)), None);
     }
 
     #[test]
