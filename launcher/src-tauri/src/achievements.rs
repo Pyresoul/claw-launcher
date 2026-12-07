@@ -115,7 +115,7 @@ pub fn parse_steam(appid: &str, schema: &[u8], user: Option<&[u8]>, english: boo
             out.push(Achievement {
                 name: text(display, "name", english),
                 description: text(display, "desc", english),
-                icon: file.map(|f| format!("https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{f}")),
+                icon: file.map(|f| format!("https://shared.akamai.steamstatic.com/community_assets/images/apps/{appid}/{f}")),
                 unlocked,
                 time: times.filter(|_| unlocked).and_then(|t| t.int(&index.to_string())).filter(|t| *t > 0).map(|t| t as u64),
                 hidden: display.int("hidden") == Some(1),
@@ -185,7 +185,7 @@ mod tests {
         sort(&mut l);
         assert_eq!(l.iter().map(|a| (a.name.as_str(), a.unlocked, a.time)).collect::<Vec<_>>(), [("Plain", true, Some(1800)), ("Erster", true, Some(1700)), ("Geheim", false, None)]);
         assert_eq!(l[1].description, "Tu es");
-        assert_eq!(l[1].icon.as_deref(), Some("https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/42/a.jpg"));
+        assert_eq!(l[1].icon.as_deref(), Some("https://shared.akamai.steamstatic.com/community_assets/images/apps/42/a.jpg"));
         assert!(l[2].hidden && l[2].icon.as_deref().unwrap().ends_with("/b0.jpg"));
         assert_eq!(parse_steam("42", &schema(), None, true).unwrap()[0].name, "First");
     }

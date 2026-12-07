@@ -177,6 +177,13 @@
     focusId = list[i]?.id ?? null;
   }
 
+  // Messages go away by themselves instead of covering the button hints.
+  $effect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => (notice = ""), 8000);
+    return () => clearTimeout(t);
+  });
+
   // Stick light follows the game the focus rests on.
   $effect(() => {
     const url = focused && imageUrl(art[focused.id]?.hero ?? art[focused.id]?.cover ?? null);

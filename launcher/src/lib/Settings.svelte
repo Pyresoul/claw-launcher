@@ -258,6 +258,7 @@
       return;
     }
     if (e === "back" || e === "menu") return onclose();
+    if (!rows.length) return; // still loading
     if (e === "up") focus = Math.max(0, focus - 1);
     else if (e === "down") focus = Math.min(rows.length - 1, focus + 1);
     else if (e === "confirm" && rows[focus]?.id === "help") help = true;
